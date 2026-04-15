@@ -1,31 +1,144 @@
 const express = require('express');
 const path = require('path');
+const { createClient } = require('@supabase/supabase-js');
+require('dotenv').config();
+
 const app = express();
-const PORT = 4000;
+const PORT = process.env.PORT || 4000;
+
+// Создаём клиент Supabase
+const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_ANON_KEY
+);
 
 app.use(express.json());
 app.use(express.static('public'));
 
-let users = {};
+// Хранилище для данных (пока локальное, потом перенесём в Supabase)
 let plans = {};
 let habits = {};
 let moods = {};
 let logs = {};
 
-app.post('/api/auth/register', (req, res) => {
-  const id = Date.now().toString();
-  users[id] = { id, email: req.body.email, password: req.body.password, name: req.body.username };
-  res.json({ user: users[id] });
-});
+// ============ АВТОРИЗАЦИЯ ЧЕРЕЗ SUPABASE ============
 
-app.post('/api/auth/login', (req, res) => {
-  const user = Object.values(users).find(u => u.email === req.body.email && u.password === req.body.password);
-  if (user) {
-    res.json({ session: { user }, user });
-  } else {
-    res.status(400).json({ error: 'Неверный email или пароль' });
+// РЕГИСТРАЦИЯ - пользователь сохраняется в Supabase Auth и в таблицу profiles
+app.post('/api/auth/register', async (req, res) => {
+  const { email, password, username } = req.body;
+  
+  try {
+    // 1. Регистрируем пользователя в Supabase Auth
+    const { data: authData, error: authError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          username: username || email.split('@')[0]
+        }
+      }
+    });
+    
+    if (authError) throw authError;
+    
+    // 2. Проверяем, создался ли профиль автоматически (через триггер)
+    // Если нет, создаём вручную
+    if (authData.user) {
+      const { data: existingProfile } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', authData.user.id)
+        .single();
+      
+      if (!existingProfile) {
+        // Создаём профиль вручную
+        await supabase
+          .from('profiles')
+          .insert([{
+            id: authData.user.id,
+            username: username || email.split('@')[0],
+            email: email,
+            avatar: '🌸',
+            created_at: new Date().toISOString()
+          }]);
+      }
+    }
+    
+    res.json({ user: authData.user });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
   }
 });
+
+// ВХОД
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body;
+  
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password
+    });
+    
+    if (error) throw error;
+    
+    // Получаем профиль пользователя
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', data.user.id)
+      .single();
+    
+    res.json({ 
+      session: data.session, 
+      user: { ...data.user, profile }
+    });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// ПОЛУЧИТЬ ПРОФИЛЬ
+app.get('/api/auth/profile/:userId', async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', req.params.userId)
+      .single();
+    
+    if (error) throw error;
+    res.json(data);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// ОБНОВИТЬ ПРОФИЛЬ
+app.put('/api/auth/profile/:userId', async (req, res) => {
+  const { username, avatar, bio, theme } = req.body;
+  
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ 
+        username, 
+        avatar, 
+        bio, 
+        theme,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', req.params.userId)
+      .select();
+    
+    if (error) throw error;
+    res.json(data[0]);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// ============ ДАННЫЕ ПОЛЬЗОВАТЕЛЕЙ (пока локально) ============
 
 app.get('/api/data/plans/:userId', (req, res) => {
   res.json(plans[req.params.userId] || []);
@@ -93,10 +206,18 @@ app.post('/api/data/habit-logs', (req, res) => {
   res.json(log);
 });
 
-app.get('*', (req, res) => {
+// ЗДОРОВЬЕ
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// ГЛАВНАЯ СТРАНИЦА (SPA)
+app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+// ЗАПУСК
 app.listen(PORT, () => {
-  console.log(`✅ Сервер запущен! Открой http://localhost:${PORT}`);
+  console.log(`✅ Сервер с Supabase запущен на http://localhost:${PORT}`);
+  console.log(`📦 Подключено к: ${process.env.SUPABASE_URL}`);
 });

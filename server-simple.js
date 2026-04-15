@@ -1,29 +1,26 @@
 const express = require('express');
 const path = require('path');
-
 const app = express();
 const PORT = 4000;
 
 app.use(express.json());
-// Обслуживаем статические файлы из папки public
 app.use(express.static('public'));
 
-// --- Хранилище данных (in-memory) ---
+// Хранилище
 let users = {};
 let plans = {};
 let habits = {};
 let moods = {};
 let logs = {};
 
-// --- API Маршруты ---
-
-// Auth
+// Регистрация
 app.post('/api/auth/register', (req, res) => {
   const id = Date.now().toString();
   users[id] = { id, email: req.body.email, password: req.body.password, name: req.body.username };
   res.json({ user: users[id] });
 });
 
+// Вход
 app.post('/api/auth/login', (req, res) => {
   const user = Object.values(users).find(u => u.email === req.body.email && u.password === req.body.password);
   if (user) {
@@ -33,7 +30,7 @@ app.post('/api/auth/login', (req, res) => {
   }
 });
 
-// Plans
+// Планы
 app.get('/api/data/plans/:userId', (req, res) => res.json(plans[req.params.userId] || []));
 app.post('/api/data/plans', (req, res) => {
   const { user_id, ...plan } = req.body;
@@ -44,7 +41,7 @@ app.post('/api/data/plans', (req, res) => {
 app.put('/api/data/plans/:id', (req, res) => res.json(req.body));
 app.delete('/api/data/plans/:id', (req, res) => res.json({ success: true }));
 
-// Habits
+// Привычки
 app.get('/api/data/habits/:userId', (req, res) => res.json(habits[req.params.userId] || []));
 app.post('/api/data/habits', (req, res) => {
   const { user_id, ...habit } = req.body;
@@ -54,7 +51,7 @@ app.post('/api/data/habits', (req, res) => {
 });
 app.delete('/api/data/habits/:id', (req, res) => res.json({ success: true }));
 
-// Moods
+// Настроение
 app.get('/api/data/moods/:userId', (req, res) => res.json(moods[req.params.userId] || []));
 app.post('/api/data/moods', (req, res) => {
   const { user_id, ...mood } = req.body;
@@ -65,7 +62,7 @@ app.post('/api/data/moods', (req, res) => {
   res.json(mood);
 });
 
-// Habit Logs
+// Логи привычек
 app.get('/api/data/habit-logs/:userId', (req, res) => res.json(logs[req.params.userId] || []));
 app.post('/api/data/habit-logs', (req, res) => {
   const { user_id, ...log } = req.body;
@@ -76,14 +73,11 @@ app.post('/api/data/habit-logs', (req, res) => {
   res.json(log);
 });
 
-// --- Главная страница и SPA маршрутизация (ИСПРАВЛЕНО) ---
-// Отдаём index.html для корневого маршрута
+// Главная
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// --- ЗАПУСК СЕРВЕРА ---
 app.listen(PORT, () => {
-  console.log(`✅ Сервер успешно запущен и работает на http://localhost:${PORT}`);
-  console.log(`🎉 Ошибка '*' исправлена!`);
+  console.log(`✅ Сервер на http://localhost:${PORT}`);
 });
